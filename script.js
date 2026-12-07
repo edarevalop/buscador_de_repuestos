@@ -72,8 +72,10 @@ function matchesAllWordsInDescription(part, words) {
   if (words.length === 0) return true;
   const description = normalize(getField(part, "Descripción"));
   const descriptionWords = description.match(/[A-Z0-9]+/g) || [];
+  // Cada término puede aparecer en cualquier segmento de una palabra,
+  // no necesariamente al principio. Ej.: ORNIL coincide con TORNILLO.
   return words.every(queryWord =>
-    descriptionWords.some(descriptionWord => descriptionWord.startsWith(queryWord))
+    descriptionWords.some(descriptionWord => descriptionWord.includes(queryWord))
   );
 }
 function matchesAllNumbersInDescription(part, numbers) {
