@@ -41,7 +41,7 @@ function escapeHtml(value) {
   }[char]));
 }
 
-/* Búsqueda por código: 5 dígitos, 5 letras o 5 letras + números. */
+/* Búsqueda por código: 5 dígitos o 5 letras + números. */
 function normalizePartCode(value) {
   return normalize(value).replace(/[^A-Z0-9]/g, "");
 }
@@ -50,7 +50,6 @@ function getCodeSearchTerm(query) {
   const fullCode = normalized.match(/^([A-Z]{5})[\s-]?(\d{5})$/);
   if (fullCode) return fullCode[1] + fullCode[2];
   if (/^\d{5}$/.test(normalized)) return normalized;
-  if (/^[A-Z]{5}$/.test(normalized)) return normalized;
   const lettersThenNumbers = normalized.match(/^([A-Z]{5})[\s-]?(\d+)$/);
   if (lettersThenNumbers) return lettersThenNumbers[1] + lettersThenNumbers[2];
   return null;
