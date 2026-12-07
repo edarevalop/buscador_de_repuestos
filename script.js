@@ -23,9 +23,12 @@ function getField(part, wanted) {
 function classify(part) {
   const avoid = normalize(getField(part, "Evitar nuevos pedidos"));
   const out = normalize(getField(part, "Fuera de servicio"));
-  if (!avoid || !out) return "desconocido";
-  if (avoid === "NO" && out === "NO") return "apto";
+
+  // Si cualquiera de las dos restricciones está en SÍ, el repuesto no es apto.
   if (avoid === "SI" || out === "SI") return "no-apto";
+  // Solo es apto cuando ambas columnas están explícitamente en NO.
+  if (avoid === "NO" && out === "NO") return "apto";
+  // Vacíos o valores distintos de SÍ/NO no se consideran aptos ni no aptos.
   return "desconocido";
 }
 function displayValue(value) {
@@ -38,14 +41,19 @@ function escapeHtml(value) {
 }
 
 /*
- * Regla numérica estricta:
- * - Se extraen todos los grupos de dígitos escritos por el usuario.
- * - Cada grupo debe aparecer literalmente en la descripción O en el código.
- * - La búsqueda aproximada de Fuse.js se utiliza solamente para las palabras.
- * Ejemplo: "tornillo BCC 12x10" exige que "12" y "10" aparezcan en
- * la descripción o en el código; no basta con que Fuse.js considere
- * que el resultado es parecido.
+ * Política de búsqueda:
+ * - El código solo se consulta si la búsqueda completa tiene el formato
+ *   de cinco letras seguidas de cinco dígitos (con o sin guion).
+ * - En las búsquedas normales no se utiliza la columna Pieza.
+ * - Los números de una búsqueda normal deben aparecer literalmente
+ *   en la columna Descripción.
  */
+function isFullPartCode(query) {
+  return /^[A-Z]{5}-?\d{5}$/.test(normalize(query).replace(/\s+/g, ""));
+}
+function normalizePartCode(value) {
+  return normalize(value).replace(/-/g, "").replace(/\s+/g, "");
+}
 function splitSearchQuery(query) {
   const normalizedQuery = normalize(query);
   const numbers = normalizedQuery.match(/\d+/g) || [];
@@ -55,11 +63,16 @@ function splitSearchQuery(query) {
     .filter(token => !/\d/.test(token));
   return { numbers: [...new Set(numbers)], words };
 }
-function matchesAllNumbers(part, numbers) {
+function matchesAllNumbersInDescription(part, numbers) {
   if (numbers.length === 0) return true;
   const description = normalize(getField(part, "Descripción"));
-  const code = normalize(getField(part, "Pieza"));
-  return numbers.every(number => description.includes(number) || code.includes(number));
+  return numbers.every(number => description.includes(number));
+}
+function findByExactPartCode(query) {
+  const requestedCode = normalizePartCode(query);
+  return allParts.filter(part =>
+    normalizePartCode(getField(part, "Pieza")) === requestedCode
+  );
 }
 
 async function loadDatabase() {
@@ -72,10 +85,9 @@ async function loadDatabase() {
     allParts = parsed.data.filter(row => Object.values(row).some(value => clean(value)));
     fuse = new Fuse(allParts, {
       keys: [
-        { name: "Pieza", weight: 0.45 },
-        { name: "Descripción", weight: 0.35 },
-        { name: "Proveedor sugerido", weight: 0.08 },
-        { name: "Descripción larga", weight: 0.12 }
+        { name: "Descripción", weight: 0.65 },
+        { name: "Proveedor sugerido", weight: 0.10 },
+        { name: "Descripción larga", weight: 0.25 }
       ],
       threshold: 0.32,
       ignoreLocation: true,
@@ -106,28 +118,45 @@ function populateLines() {
 function runSearch() {
   if (!fuse) return;
   const query = searchInput.value.trim();
-  const { numbers, words } = splitSearchQuery(query);
   let candidates;
 
   if (!query) {
     candidates = allParts;
-  } else if (words.length > 0) {
-    // Primero se buscan las palabras con Fuse.js.
-    candidates = fuse.search(words.join(" ")).map(result => result.item);
+  } else if (isFullPartCode(query)) {
+    // Solo aquí se busca por código, y la coincidencia es exacta.
+    candidates = findByExactPartCode(query);
   } else {
-    // Si el usuario escribió solamente números/códigos, no se aplica fuzzy.
-    candidates = allParts;
-  }
+    const { numbers, words } = splitSearchQuery(query);
 
-  // Los dígitos son obligatorios y deben coincidir literalmente.
-  candidates = candidates.filter(item => matchesAllNumbers(item, numbers));
+    if (words.length > 0) {
+      // Fuse.js busca palabras en descripción/proveedor/descripción larga,
+      // pero nunca en la columna del código.
+      candidates = fuse.search(words.join(" ")).map(result => result.item);
+    } else {
+      // Una consulta que contiene únicamente números no se interpreta como código.
+      candidates = allParts;
+    }
+
+    // Los números deben aparecer literalmente en la descripción.
+    candidates = candidates.filter(item =>
+      matchesAllNumbersInDescription(item, numbers)
+    );
+  }
 
   const selectedStatus = statusFilter.value;
   const selectedLine = lineFilter.value;
+
   currentResults = candidates.filter(item => {
     const status = classify(item);
     const line = getField(item, "Línea de Producto");
-    const statusOK = selectedStatus === "todos" || status === selectedStatus;
+
+    // Valores del selector HTML mapeados a los estados internos.
+    const statusOK =
+      selectedStatus === "todos" ||
+      (selectedStatus === "aptos" && status === "apto") ||
+      (selectedStatus === "no-aptos" && status === "no-apto") ||
+      (selectedStatus === "desconocidos" && status === "desconocido");
+
     const lineOK = !selectedLine || line === selectedLine;
     return statusOK && lineOK;
   });
@@ -135,7 +164,6 @@ function runSearch() {
   currentPage = 1;
   renderResults();
 }
-
 function renderResults() {
   const total = currentResults.length;
   const start = (currentPage - 1) * PAGE_SIZE;
@@ -144,8 +172,8 @@ function renderResults() {
 
   $("result-count").textContent = `${total.toLocaleString("es-CO")} resultados encontrados`;
   $("result-note").textContent = total
-    ? `Mostrando ${start + 1}–${Math.min(start + PAGE_SIZE, total)}. Los números deben coincidir con la descripción o el código.`
-    : "No encontramos repuestos con esos criterios. Prueba otras palabras o verifica los números.";
+    ? `Mostrando ${start + 1}–${Math.min(start + PAGE_SIZE, total)}. Los números deben coincidir con la descripción, salvo cuando escribes un código completo válido.`
+    : "No encontramos repuestos con esos criterios. Prueba otras palabras, verifica los números o revisa el código.";
 
   $("results").innerHTML = pageItems.length
     ? pageItems.map(renderCard).join("")
