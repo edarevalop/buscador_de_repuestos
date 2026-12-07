@@ -12,18 +12,21 @@
 <body>
   <main class="container">
     <header class="header">
-      <div class="brand"><span class="brand-icon">🔩</span><div>
-        <h1>Buscador de Repuestos</h1>
-        <p id="database-status">Cargando base de datos…</p>
-      </div></div>
-      <span class="version">Versión inicial</span>
+      <div class="brand">
+        <span class="brand-icon" aria-hidden="true">🔩</span>
+        <div>
+          <h1>Buscador de Repuestos</h1>
+          <p id="database-status">Cargando base de datos…</p>
+        </div>
+      </div>
+      <span class="version">Buscador + lista personal</span>
     </header>
 
-    <section class="search-panel">
+    <section class="search-panel" aria-label="Herramientas de búsqueda">
       <label for="search-input">Buscar un repuesto</label>
       <div class="search-row">
         <input id="search-input" type="search" placeholder="Ej. tornillo BCC, regulador, BSAMW-51197…" autocomplete="off">
-        <button id="clear-button" class="secondary" type="button">Limpiar</button>
+        <button id="clear-button" class="secondary" type="button">Limpiar búsqueda</button>
       </div>
       <div class="filters">
         <label class="filter-label" for="status-filter">Estado</label>
@@ -37,17 +40,43 @@
       <p class="hint">Cada término debe coincidir con el comienzo de alguna palabra de la descripción. También puedes buscar códigos parciales: 5 letras, 5 números o 5 letras seguidas de números.</p>
     </section>
 
-    <section class="summary" aria-live="polite">
-      <strong id="result-count">Preparando búsqueda…</strong>
-      <span id="result-note">Escribe una o varias palabras para comenzar.</span>
-    </section>
+    <div class="workspace">
+      <section class="results-column" aria-label="Resultados de búsqueda">
+        <section class="summary" aria-live="polite">
+          <strong id="result-count">Preparando búsqueda…</strong>
+          <span id="result-note">Escribe una o varias palabras para comenzar.</span>
+        </section>
 
-    <section id="results" class="results" aria-live="polite"></section>
-    <div class="pagination">
-      <button id="prev-button" class="secondary" type="button" disabled>← Anterior</button>
-      <span id="page-label">Página 1</span>
-      <button id="next-button" class="secondary" type="button" disabled>Siguiente →</button>
+        <div class="results-heading" aria-hidden="true">
+          <span>Código</span>
+          <span>Descripción</span>
+          <span>Estado</span>
+          <span>Acciones</span>
+        </div>
+        <section id="results" class="results" aria-live="polite"></section>
+
+        <div class="pagination">
+          <button id="prev-button" class="secondary" type="button" disabled>← Anterior</button>
+          <span id="page-label">Página 1</span>
+          <button id="next-button" class="secondary" type="button" disabled>Siguiente →</button>
+        </div>
+      </section>
+
+      <aside class="saved-panel" aria-labelledby="saved-title">
+        <div class="saved-header">
+          <div>
+            <h2 id="saved-title">Mi lista</h2>
+            <p id="saved-count">0 repuestos guardados</p>
+          </div>
+          <button id="clear-list-button" class="secondary clear-list-button" type="button" disabled>Borrar lista</button>
+        </div>
+        <p class="saved-hint">Agrega aquí los repuestos que quieras revisar después. Puedes arrastrarlos para cambiar el orden.</p>
+        <div id="saved-list" class="saved-list" aria-live="polite">
+          <div class="saved-empty">Todavía no has agregado repuestos.</div>
+        </div>
+      </aside>
     </div>
+
     <footer>Buscador de inventario · Los datos se consultan directamente desde el archivo publicado con esta página.</footer>
   </main>
 </body>
