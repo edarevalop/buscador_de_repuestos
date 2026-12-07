@@ -1,6 +1,6 @@
 const PAGE_SIZE = 40;
 let allParts = [];
-let fuse = null;
+let databaseLoaded = false;
 let currentPage = 1;
 let currentResults = [];
 
@@ -76,10 +76,26 @@ function splitSearchQuery(query) {
   const normalizedQuery = normalize(query);
   const numbers = normalizedQuery.match(/\d+/g) || [];
   const words = normalizedQuery
-    .split(/\s+/)
+    .split(/[^A-Z0-9]+/)
     .filter(Boolean)
     .filter(token => !/\d/.test(token));
-  return { numbers: [...new Set(numbers)], words };
+
+  return {
+    words: [...new Set(words)],
+    numbers: [...new Set(numbers)]
+  };
+}
+function matchesAllWordsInDescription(part, words) {
+  if (words.length === 0) return true;
+
+  const description = normalize(getField(part, "Descripción"));
+  const descriptionWords = description.match(/[A-Z0-9]+/g) || [];
+
+  // Cada término buscado debe ser el comienzo de al menos una palabra
+  // de la descripción. Los términos pueden aparecer en cualquier orden.
+  return words.every(queryWord =>
+    descriptionWords.some(descriptionWord => descriptionWord.startsWith(queryWord))
+  );
 }
 function matchesAllNumbersInDescription(part, numbers) {
   if (numbers.length === 0) return true;
@@ -100,17 +116,7 @@ async function loadDatabase() {
     const parsed = Papa.parse(csvText, { header: true, skipEmptyLines: "greedy" });
     if (parsed.errors.length) console.warn("Advertencias al leer CSV:", parsed.errors);
     allParts = parsed.data.filter(row => Object.values(row).some(value => clean(value)));
-    fuse = new Fuse(allParts, {
-      keys: [
-        { name: "Descripción", weight: 0.65 },
-        { name: "Proveedor sugerido", weight: 0.10 },
-        { name: "Descripción larga", weight: 0.25 }
-      ],
-      threshold: 0.32,
-      ignoreLocation: true,
-      minMatchCharLength: 2,
-      includeScore: true
-    });
+    databaseLoaded = true;
     $("database-status").textContent = `${allParts.length.toLocaleString("es-CO")} registros cargados`;
     runSearch();
   } catch (error) {
@@ -121,7 +127,7 @@ async function loadDatabase() {
 }
 
 function runSearch() {
-  if (!fuse) return;
+  if (!databaseLoaded) return;
   const query = searchInput.value.trim();
   let candidates;
 
@@ -134,18 +140,14 @@ function runSearch() {
       // Si coincide con un formato de código permitido, se busca solo en Pieza.
       candidates = findByCodeFragment(codeFragment);
     } else {
-      // En búsquedas normales se busca en descripción/proveedor,
-      // nunca en la columna Pieza.
+      // En búsquedas normales, todos los términos deben coincidir con
+      // el comienzo de alguna palabra de la columna Descripción.
+      // Los números deben aparecer literalmente en esa misma descripción.
+      // La columna Pieza solo se consulta cuando se reconoce un formato de código.
       const { numbers, words } = splitSearchQuery(query);
 
-      if (words.length > 0) {
-        candidates = fuse.search(words.join(" ")).map(result => result.item);
-      } else {
-        candidates = allParts;
-      }
-
-      // Los números de una búsqueda normal deben aparecer en Descripción.
-      candidates = candidates.filter(item =>
+      candidates = allParts.filter(item =>
+        matchesAllWordsInDescription(item, words) &&
         matchesAllNumbersInDescription(item, numbers)
       );
     }

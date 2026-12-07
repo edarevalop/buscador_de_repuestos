@@ -7,7 +7,6 @@
   <title>Buscador de Repuestos</title>
   <link rel="stylesheet" href="style.css">
   <script defer src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
-  <script defer src="https://cdn.jsdelivr.net/npm/fuse.js@7.0.0"></script>
   <script defer src="script.js"></script>
 </head>
 <body>
@@ -35,7 +34,7 @@
           <option value="desconocidos">Estado desconocido</option>
         </select>
       </div>
-      <p class="hint">Busca por descripción o proveedor. También puedes buscar códigos parciales: 5 letras, 5 números o 5 letras seguidas de números.</p>
+      <p class="hint">Cada término debe coincidir con el comienzo de alguna palabra de la descripción. También puedes buscar códigos parciales: 5 letras, 5 números o 5 letras seguidas de números.</p>
     </section>
 
     <section class="summary" aria-live="polite">
