@@ -7,7 +7,6 @@ let currentResults = [];
 const $ = (id) => document.getElementById(id);
 const searchInput = $("search-input");
 const statusFilter = $("status-filter");
-const lineFilter = $("line-filter");
 
 function clean(value) {
   return String(value ?? "").trim();
@@ -41,18 +40,37 @@ function escapeHtml(value) {
 }
 
 /*
- * Política de búsqueda:
- * - El código solo se consulta si la búsqueda completa tiene el formato
- *   de cinco letras seguidas de cinco dígitos (con o sin guion).
- * - En las búsquedas normales no se utiliza la columna Pieza.
- * - Los números de una búsqueda normal deben aparecer literalmente
- *   en la columna Descripción.
+ * Búsqueda por código:
+ * A) exactamente 5 dígitos consecutivos.
+ * B) exactamente 5 letras consecutivas.
+ * C) 5 letras seguidas de uno o más dígitos.
+ * D) código completo de 5 letras + 5 dígitos, con guion, espacio o sin separador.
+ *
+ * En cualquier otra consulta no se utiliza la columna Pieza.
+ * Los números de una búsqueda normal deben aparecer literalmente
+ * en la columna Descripción.
  */
-function isFullPartCode(query) {
-  return /^[A-Z]{5}-?\d{5}$/.test(normalize(query).replace(/\s+/g, ""));
-}
 function normalizePartCode(value) {
-  return normalize(value).replace(/-/g, "").replace(/\s+/g, "");
+  return normalize(value).replace(/[^A-Z0-9]/g, "");
+}
+function getCodeSearchTerm(query) {
+  const normalized = normalize(query).trim();
+
+  // Código completo: ABCDE12345, ABCDE-12345 o ABCDE 12345.
+  const fullCode = normalized.match(/^([A-Z]{5})[\s-]?(\d{5})$/);
+  if (fullCode) return fullCode[1] + fullCode[2];
+
+  // A) Cinco dígitos.
+  if (/^\d{5}$/.test(normalized)) return normalized;
+
+  // B) Cinco letras.
+  if (/^[A-Z]{5}$/.test(normalized)) return normalized;
+
+  // C) Cinco letras seguidas de uno o más dígitos.
+  const lettersThenNumbers = normalized.match(/^([A-Z]{5})[\s-]?(\d+)$/);
+  if (lettersThenNumbers) return lettersThenNumbers[1] + lettersThenNumbers[2];
+
+  return null;
 }
 function splitSearchQuery(query) {
   const normalizedQuery = normalize(query);
@@ -68,10 +86,9 @@ function matchesAllNumbersInDescription(part, numbers) {
   const description = normalize(getField(part, "Descripción"));
   return numbers.every(number => description.includes(number));
 }
-function findByExactPartCode(query) {
-  const requestedCode = normalizePartCode(query);
+function findByCodeFragment(codeFragment) {
   return allParts.filter(part =>
-    normalizePartCode(getField(part, "Pieza")) === requestedCode
+    normalizePartCode(getField(part, "Pieza")).includes(codeFragment)
   );
 }
 
@@ -95,23 +112,11 @@ async function loadDatabase() {
       includeScore: true
     });
     $("database-status").textContent = `${allParts.length.toLocaleString("es-CO")} registros cargados`;
-    populateLines();
     runSearch();
   } catch (error) {
     $("database-status").textContent = "No se pudo cargar la base de datos";
     $("results").innerHTML = `<div class="empty">${escapeHtml(error.message)}. Comprueba que repuestos.csv esté junto a index.html.</div>`;
     $("result-count").textContent = "Error al cargar los datos";
-  }
-}
-
-function populateLines() {
-  const lines = [...new Set(allParts.map(p => getField(p, "Línea de Producto")).filter(Boolean))]
-    .sort((a, b) => a.localeCompare(b, "es"));
-  for (const line of lines) {
-    const option = document.createElement("option");
-    option.value = line;
-    option.textContent = line;
-    lineFilter.appendChild(option);
   }
 }
 
@@ -122,48 +127,45 @@ function runSearch() {
 
   if (!query) {
     candidates = allParts;
-  } else if (isFullPartCode(query)) {
-    // Solo aquí se busca por código, y la coincidencia es exacta.
-    candidates = findByExactPartCode(query);
   } else {
-    const { numbers, words } = splitSearchQuery(query);
+    const codeFragment = getCodeSearchTerm(query);
 
-    if (words.length > 0) {
-      // Fuse.js busca palabras en descripción/proveedor/descripción larga,
-      // pero nunca en la columna del código.
-      candidates = fuse.search(words.join(" ")).map(result => result.item);
+    if (codeFragment) {
+      // Si coincide con un formato de código permitido, se busca solo en Pieza.
+      candidates = findByCodeFragment(codeFragment);
     } else {
-      // Una consulta que contiene únicamente números no se interpreta como código.
-      candidates = allParts;
-    }
+      // En búsquedas normales se busca en descripción/proveedor,
+      // nunca en la columna Pieza.
+      const { numbers, words } = splitSearchQuery(query);
 
-    // Los números deben aparecer literalmente en la descripción.
-    candidates = candidates.filter(item =>
-      matchesAllNumbersInDescription(item, numbers)
-    );
+      if (words.length > 0) {
+        candidates = fuse.search(words.join(" ")).map(result => result.item);
+      } else {
+        candidates = allParts;
+      }
+
+      // Los números de una búsqueda normal deben aparecer en Descripción.
+      candidates = candidates.filter(item =>
+        matchesAllNumbersInDescription(item, numbers)
+      );
+    }
   }
 
   const selectedStatus = statusFilter.value;
-  const selectedLine = lineFilter.value;
-
   currentResults = candidates.filter(item => {
     const status = classify(item);
-    const line = getField(item, "Línea de Producto");
-
-    // Valores del selector HTML mapeados a los estados internos.
     const statusOK =
       selectedStatus === "todos" ||
       (selectedStatus === "aptos" && status === "apto") ||
       (selectedStatus === "no-aptos" && status === "no-apto") ||
       (selectedStatus === "desconocidos" && status === "desconocido");
-
-    const lineOK = !selectedLine || line === selectedLine;
-    return statusOK && lineOK;
+    return statusOK;
   });
 
   currentPage = 1;
   renderResults();
 }
+
 function renderResults() {
   const total = currentResults.length;
   const start = (currentPage - 1) * PAGE_SIZE;
@@ -172,8 +174,8 @@ function renderResults() {
 
   $("result-count").textContent = `${total.toLocaleString("es-CO")} resultados encontrados`;
   $("result-note").textContent = total
-    ? `Mostrando ${start + 1}–${Math.min(start + PAGE_SIZE, total)}. Los números deben coincidir con la descripción, salvo cuando escribes un código completo válido.`
-    : "No encontramos repuestos con esos criterios. Prueba otras palabras, verifica los números o revisa el código.";
+    ? `Mostrando ${start + 1}–${Math.min(start + PAGE_SIZE, total)}. Puedes buscar por descripción o mediante los formatos de código admitidos.`
+    : "No encontramos repuestos con esos criterios. Prueba otras palabras o verifica el código.";
 
   $("results").innerHTML = pageItems.length
     ? pageItems.map(renderCard).join("")
@@ -227,11 +229,9 @@ $("results").addEventListener("click", async event => {
 
 searchInput.addEventListener("input", runSearch);
 statusFilter.addEventListener("change", runSearch);
-lineFilter.addEventListener("change", runSearch);
 $("clear-button").addEventListener("click", () => {
   searchInput.value = "";
   statusFilter.value = "todos";
-  lineFilter.value = "";
   runSearch();
 });
 $("prev-button").addEventListener("click", () => {
